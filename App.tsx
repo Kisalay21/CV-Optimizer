@@ -1,5 +1,6 @@
+
 import React, { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3, Mail } from 'lucide-react';
+import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3, Mail, FileOutput } from 'lucide-react';
 import { analyzeCV } from './services/geminiService';
 import { AnalysisResponse, AnalysisStatus, FileData } from './types';
 import RadialProgress from './components/RadialProgress';
@@ -8,11 +9,15 @@ const App: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [jobDescription, setJobDescription] = useState('');
   const [cvFile, setCvFile] = useState<FileData | null>(null);
-  const [status, setStatus] = useState<AnalysisStatus>(AnalysisStatus.IDLE);
-  const [result, setResult] = useState<AnalysisResponse | null>(null);
+  
+  // Analyzing State
+  const [analyzingMode, setAnalyzingMode] = useState<'cv' | 'letter' | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string>('');
+  
+  // Results State
+  const [result, setResult] = useState<AnalysisResponse>({});
   const [editableCV, setEditableCV] = useState('');
   const [editableCoverLetter, setEditableCoverLetter] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string>('');
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -37,28 +42,49 @@ const App: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleAnalyze = async () => {
+  const validateInputs = () => {
     if (!apiKey) {
       alert("Please enter your Google API Key.");
-      return;
+      return false;
     }
     if (!cvFile || !jobDescription) {
       alert("Please upload a CV and provide a Job Description.");
-      return;
+      return false;
     }
+    return true;
+  };
 
-    setStatus(AnalysisStatus.ANALYZING);
+  const handleOptimizeCV = async () => {
+    if (!validateInputs()) return;
+
+    setAnalyzingMode('cv');
     setErrorMsg('');
 
     try {
-      const data = await analyzeCV(apiKey, cvFile, jobDescription);
-      setResult(data);
-      setEditableCV(data.draftCVContent);
-      setEditableCoverLetter(data.coverLetter);
-      setStatus(AnalysisStatus.COMPLETE);
+      const data = await analyzeCV(apiKey, cvFile!, jobDescription, 'cv');
+      setResult(prev => ({ ...prev, ...data }));
+      if (data.draftCVContent) setEditableCV(data.draftCVContent);
     } catch (err: any) {
-      setStatus(AnalysisStatus.ERROR);
-      setErrorMsg(err.message || "An unexpected error occurred.");
+      setErrorMsg(err.message || "An unexpected error occurred during CV optimization.");
+    } finally {
+      setAnalyzingMode(null);
+    }
+  };
+
+  const handleCreateCoverLetter = async () => {
+    if (!validateInputs()) return;
+
+    setAnalyzingMode('letter');
+    setErrorMsg('');
+
+    try {
+      const data = await analyzeCV(apiKey, cvFile!, jobDescription, 'letter');
+      setResult(prev => ({ ...prev, ...data }));
+      if (data.coverLetter) setEditableCoverLetter(data.coverLetter);
+    } catch (err: any) {
+      setErrorMsg(err.message || "An unexpected error occurred during Cover Letter generation.");
+    } finally {
+      setAnalyzingMode(null);
     }
   };
 
@@ -80,6 +106,9 @@ const App: React.FC = () => {
       document.body.removeChild(element);
     }
   };
+
+  const hasCVResult = result.matchScore !== undefined;
+  const hasLetterResult = result.coverLetter !== undefined;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-12">
@@ -156,23 +185,42 @@ const App: React.FC = () => {
             ></textarea>
           </section>
 
-          <button
-            onClick={handleAnalyze}
-            disabled={status === AnalysisStatus.ANALYZING}
-            className={`w-full py-4 rounded-lg font-bold text-lg shadow-md transition flex items-center justify-center gap-2 ${
-              status === AnalysisStatus.ANALYZING 
-                ? 'bg-slate-300 text-slate-500 cursor-not-allowed' 
-                : 'bg-blue-600 text-white hover:bg-blue-700'
-            }`}
-          >
-            {status === AnalysisStatus.ANALYZING ? (
-              <>Running Deep Analysis...</>
-            ) : (
-              <>Optimize CV & Letter <ArrowRight className="w-5 h-5" /></>
-            )}
-          </button>
+          {/* Actions */}
+          <div className="grid grid-cols-1 gap-3">
+            <button
+              onClick={handleOptimizeCV}
+              disabled={!!analyzingMode}
+              className={`w-full py-4 rounded-lg font-bold text-lg shadow-md transition flex items-center justify-center gap-2 ${
+                analyzingMode
+                  ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                  : 'bg-blue-600 text-white hover:bg-blue-700'
+              }`}
+            >
+              {analyzingMode === 'cv' ? (
+                <>Analyzing CV...</>
+              ) : (
+                <>Optimize CV <ArrowRight className="w-5 h-5" /></>
+              )}
+            </button>
 
-          {status === AnalysisStatus.ERROR && (
+            <button
+              onClick={handleCreateCoverLetter}
+              disabled={!!analyzingMode}
+              className={`w-full py-3 rounded-lg font-bold text-md shadow-sm transition flex items-center justify-center gap-2 border-2 ${
+                analyzingMode
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-blue-500 hover:text-blue-600'
+              }`}
+            >
+              {analyzingMode === 'letter' ? (
+                <>Writing Letter...</>
+              ) : (
+                <>Draft Cover Letter <Mail className="w-5 h-5" /></>
+              )}
+            </button>
+          </div>
+
+          {errorMsg && (
             <div className="p-4 bg-red-50 text-red-700 rounded-lg border border-red-200 flex items-start gap-2">
               <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <p className="text-sm">{errorMsg}</p>
@@ -181,42 +229,45 @@ const App: React.FC = () => {
         </div>
 
         {/* Right Column: Results */}
-        <div className="lg:col-span-8">
-          {status === AnalysisStatus.IDLE && (
+        <div className="lg:col-span-8 space-y-8">
+          
+          {/* Default State */}
+          {!hasCVResult && !hasLetterResult && !analyzingMode && (
             <div className="h-full flex flex-col items-center justify-center text-slate-400 p-12 bg-white rounded-xl border border-slate-200 border-dashed">
               <div className="w-24 h-24 bg-slate-100 rounded-full flex items-center justify-center mb-4">
                 <Cpu className="w-12 h-12 text-slate-300" />
               </div>
               <h3 className="text-xl font-semibold text-slate-600">Ready to Optimize</h3>
               <p className="text-center max-w-md mt-2">
-                Upload your CV and paste a JD to match against elite ATS algorithms.
+                Upload your CV and paste a JD. Select an action to begin the elite ATS simulation.
               </p>
             </div>
           )}
 
-          {status === AnalysisStatus.COMPLETE && result && (
-            <div className="space-y-6">
+          {/* CV ANALYSIS RESULTS */}
+          {hasCVResult && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
               
               {/* Score Card */}
               <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-8">
                 <div className="flex-1">
                   <h2 className="text-2xl font-bold text-slate-900 mb-2">ATS Gap Analysis</h2>
                   <p className="text-slate-600 text-sm">
-                    We compared your profile against <strong>{result.matchingKeywords.length + result.missingMustHaves.length} critical skills</strong> found in the job description.
+                    We compared your profile against <strong>{(result.matchingKeywords?.length || 0) + (result.missingMustHaves?.length || 0)} critical skills</strong> found in the job description.
                   </p>
                   <div className="mt-6 grid grid-cols-2 gap-4">
                     <div className="p-4 bg-green-50 rounded-lg border border-green-100">
-                      <span className="block text-2xl font-bold text-green-700">{result.matchingKeywords.length}</span>
+                      <span className="block text-2xl font-bold text-green-700">{result.matchingKeywords?.length || 0}</span>
                       <span className="text-xs font-semibold text-green-800 uppercase tracking-wide">Matches Found</span>
                     </div>
                     <div className="p-4 bg-red-50 rounded-lg border border-red-100">
-                      <span className="block text-2xl font-bold text-red-700">{result.missingMustHaves.length}</span>
+                      <span className="block text-2xl font-bold text-red-700">{result.missingMustHaves?.length || 0}</span>
                       <span className="text-xs font-semibold text-red-800 uppercase tracking-wide">Critical Gaps</span>
                     </div>
                   </div>
                 </div>
                 <div className="flex-shrink-0">
-                  <RadialProgress score={result.matchScore} />
+                  <RadialProgress score={result.matchScore || 0} />
                 </div>
               </div>
 
@@ -228,12 +279,12 @@ const App: React.FC = () => {
                       <AlertCircle className="w-5 h-5" /> Missing Must-Haves
                     </h3>
                     <ul className="space-y-2">
-                      {result.missingMustHaves.map((kw, idx) => (
+                      {result.missingMustHaves?.map((kw, idx) => (
                         <li key={idx} className="flex items-center gap-2 text-sm text-slate-700 bg-red-50 px-3 py-2 rounded">
                           <span className="w-2 h-2 rounded-full bg-red-500"></span> {kw}
                         </li>
                       ))}
-                      {result.missingMustHaves.length === 0 && <li className="text-sm text-slate-500 italic">No matching gaps found!</li>}
+                      {result.missingMustHaves?.length === 0 && <li className="text-sm text-slate-500 italic">No matching gaps found!</li>}
                     </ul>
                  </div>
 
@@ -243,7 +294,7 @@ const App: React.FC = () => {
                       <CheckCircle className="w-5 h-5" /> Matches Found
                     </h3>
                     <ul className="flex flex-wrap gap-2">
-                      {result.matchingKeywords.map((kw, idx) => (
+                      {result.matchingKeywords?.map((kw, idx) => (
                         <li key={idx} className="text-xs font-medium text-green-800 bg-green-100 px-2 py-1 rounded-full border border-green-200">
                           {kw}
                         </li>
@@ -258,13 +309,13 @@ const App: React.FC = () => {
                   <div className="bg-blue-500 p-1 rounded">🚀</div> Recommended Strategy
                 </h3>
                 <div className="space-y-4">
-                  {result.pointers.map((pointer, idx) => (
+                  {result.pointers?.map((pointer, idx) => (
                     <div key={idx} className="bg-slate-700/50 p-4 rounded-lg border border-slate-600">
                       <div className="text-xs font-bold text-blue-400 uppercase mb-1">Missing: {pointer.keyword}</div>
                       <p className="text-sm text-slate-300">"{pointer.suggestion}"</p>
                     </div>
                   ))}
-                  {result.pointers.length === 0 && <p className="text-slate-400 text-sm">Your CV is well aligned. No major additions needed.</p>}
+                  {result.pointers?.length === 0 && <p className="text-slate-400 text-sm">Your CV is well aligned. No major additions needed.</p>}
                 </div>
               </div>
 
@@ -293,8 +344,12 @@ const App: React.FC = () => {
                   placeholder="Your optimized CV will appear here..."
                 />
               </div>
+            </div>
+          )}
 
-              {/* Cover Letter - Editable */}
+          {/* COVER LETTER RESULTS */}
+          {hasLetterResult && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
                   <div className="flex items-center gap-2">
@@ -319,7 +374,6 @@ const App: React.FC = () => {
                   placeholder="Your tailored cover letter will appear here..."
                 />
               </div>
-
             </div>
           )}
         </div>

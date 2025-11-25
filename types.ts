@@ -1,15 +1,16 @@
+
 export interface Pointer {
   keyword: string;
   suggestion: string;
 }
 
 export interface AnalysisResponse {
-  matchScore: number;
-  matchingKeywords: string[];
-  missingMustHaves: string[];
-  pointers: Pointer[];
-  draftCVContent: string;
-  coverLetter: string;
+  matchScore?: number;
+  matchingKeywords?: string[];
+  missingMustHaves?: string[];
+  pointers?: Pointer[];
+  draftCVContent?: string;
+  coverLetter?: string;
 }
 
 export enum AnalysisStatus {
