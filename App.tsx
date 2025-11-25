@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3 } from 'lucide-react';
+import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3, Mail } from 'lucide-react';
 import { analyzeCV } from './services/geminiService';
 import { AnalysisResponse, AnalysisStatus, FileData } from './types';
 import RadialProgress from './components/RadialProgress';
@@ -11,6 +11,7 @@ const App: React.FC = () => {
   const [status, setStatus] = useState<AnalysisStatus>(AnalysisStatus.IDLE);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
   const [editableCV, setEditableCV] = useState('');
+  const [editableCoverLetter, setEditableCoverLetter] = useState('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -53,6 +54,7 @@ const App: React.FC = () => {
       const data = await analyzeCV(apiKey, cvFile, jobDescription);
       setResult(data);
       setEditableCV(data.draftCVContent);
+      setEditableCoverLetter(data.coverLetter);
       setStatus(AnalysisStatus.COMPLETE);
     } catch (err: any) {
       setStatus(AnalysisStatus.ERROR);
@@ -60,19 +62,19 @@ const App: React.FC = () => {
     }
   };
 
-  const copyToClipboard = () => {
-    if (editableCV) {
-      navigator.clipboard.writeText(editableCV);
-      alert("Draft CV copied to clipboard!");
+  const copyToClipboard = (text: string) => {
+    if (text) {
+      navigator.clipboard.writeText(text);
+      alert("Content copied to clipboard!");
     }
   };
 
-  const downloadTxt = () => {
-    if (editableCV) {
+  const downloadTxt = (text: string, filename: string) => {
+    if (text) {
       const element = document.createElement("a");
-      const file = new Blob([editableCV], {type: 'text/plain'});
+      const file = new Blob([text], {type: 'text/plain'});
       element.href = URL.createObjectURL(file);
-      element.download = "optimized_cv.txt";
+      element.download = filename;
       document.body.appendChild(element);
       element.click();
       document.body.removeChild(element);
@@ -166,7 +168,7 @@ const App: React.FC = () => {
             {status === AnalysisStatus.ANALYZING ? (
               <>Running Deep Analysis...</>
             ) : (
-              <>Optimize My CV <ArrowRight className="w-5 h-5" /></>
+              <>Optimize CV & Letter <ArrowRight className="w-5 h-5" /></>
             )}
           </button>
 
@@ -276,10 +278,10 @@ const App: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={copyToClipboard} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700">
-                      <Copy className="w-3 h-3" /> Copy Text
+                    <button onClick={() => copyToClipboard(editableCV)} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700">
+                      <Copy className="w-3 h-3" /> Copy
                     </button>
-                    <button onClick={downloadTxt} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <button onClick={() => downloadTxt(editableCV, 'optimized_cv.txt')} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700">
                       <Download className="w-3 h-3" /> Download .txt
                     </button>
                   </div>
@@ -289,6 +291,32 @@ const App: React.FC = () => {
                   onChange={(e) => setEditableCV(e.target.value)}
                   className="w-full min-h-[800px] p-8 bg-white font-serif text-slate-900 leading-relaxed text-sm border-none focus:outline-none focus:ring-0 resize-y"
                   placeholder="Your optimized CV will appear here..."
+                />
+              </div>
+
+              {/* Cover Letter - Editable */}
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-slate-700 font-serif flex items-center gap-2"><Mail className="w-4 h-4" /> Tailored Cover Letter</h3>
+                    <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <Edit3 className="w-3 h-3" /> Editable
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => copyToClipboard(editableCoverLetter)} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700">
+                      <Copy className="w-3 h-3" /> Copy
+                    </button>
+                    <button onClick={() => downloadTxt(editableCoverLetter, 'cover_letter.txt')} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700">
+                      <Download className="w-3 h-3" /> Download .txt
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={editableCoverLetter}
+                  onChange={(e) => setEditableCoverLetter(e.target.value)}
+                  className="w-full min-h-[600px] p-8 bg-white font-serif text-slate-900 leading-relaxed text-sm border-none focus:outline-none focus:ring-0 resize-y"
+                  placeholder="Your tailored cover letter will appear here..."
                 />
               </div>
 

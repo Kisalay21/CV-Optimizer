@@ -33,8 +33,12 @@ const RESPONSE_SCHEMA: Schema = {
       type: Type.STRING,
       description: "The full re-written CV content in Harvard/Oxford format (plain text/markdown).",
     },
+    coverLetter: {
+      type: Type.STRING,
+      description: "A professional cover letter tailored to the JD, incorporating key skills and addressing gaps.",
+    },
   },
-  required: ["matchScore", "matchingKeywords", "missingMustHaves", "pointers", "draftCVContent"],
+  required: ["matchScore", "matchingKeywords", "missingMustHaves", "pointers", "draftCVContent", "coverLetter"],
 };
 
 export const analyzeCV = async (
@@ -64,6 +68,13 @@ export const analyzeCV = async (
        - Clear capitalized section headers.
        - Dates right-aligned.
        - Strong power verbs.
+    7. Generate Cover Letter:
+       - Create a compelling, one-page cover letter.
+       - Use the candidate's extracted contact info as the header.
+       - Address the specific company/role from the JD.
+       - Highlight the 'Must-Have' matches found in the CV.
+       - Strategically mention the 'Pointers' content to show potential (without lying, but framing transferrable skills).
+       - Maintain the Harvard/Oxford professional tone.
   `;
 
   const prompt = `
@@ -71,7 +82,7 @@ export const analyzeCV = async (
     "${jobDescription}"
 
     Please analyze the attached CV file against this JD.
-    Return the result in JSON format including the calculated Match Score, Lists of keywords, Pointers for improvement, and the Full Draft of the optimized CV.
+    Return the result in JSON format including the calculated Match Score, Lists of keywords, Pointers for improvement, the Full Draft of the optimized CV, and a tailored Cover Letter.
   `;
 
   try {
@@ -81,6 +92,7 @@ export const analyzeCV = async (
         systemInstruction: systemInstruction,
         responseMimeType: "application/json",
         responseSchema: RESPONSE_SCHEMA,
+        temperature: 0,
       },
       contents: [
         {

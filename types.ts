@@ -9,6 +9,7 @@ export interface AnalysisResponse {
   missingMustHaves: string[];
   pointers: Pointer[];
   draftCVContent: string;
+  coverLetter: string;
 }
 
 export enum AnalysisStatus {
