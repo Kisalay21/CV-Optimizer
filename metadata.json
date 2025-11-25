@@ -1,0 +1,5 @@
+{
+  "name": "ATS Master: CV Optimizer",
+  "description": "An elite ATS simulation tool that performs gap analysis between your CV and a Job Description, regenerating it in Harvard/Oxford format.",
+  "requestFramePermissions": []
+}
