@@ -1,8 +1,8 @@
 
 import React, { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3, Mail, FileOutput } from 'lucide-react';
+import { Upload, FileText, CheckCircle, AlertCircle, Copy, Download, Briefcase, Cpu, ArrowRight, Edit3, Mail, FileOutput, BarChart3, Trash2, ArrowUp, ArrowDown, Plus, Globe } from 'lucide-react';
 import { analyzeCV } from './services/geminiService';
-import { AnalysisResponse, AnalysisStatus, FileData } from './types';
+import { AnalysisResponse, AnalysisStatus, FileData, CVSection } from './types';
 import RadialProgress from './components/RadialProgress';
 
 const App: React.FC = () => {
@@ -16,7 +16,9 @@ const App: React.FC = () => {
   
   // Results State
   const [result, setResult] = useState<AnalysisResponse>({});
-  const [editableCV, setEditableCV] = useState('');
+  
+  // Editable States
+  const [editableSections, setEditableSections] = useState<CVSection[]>([]);
   const [editableCoverLetter, setEditableCoverLetter] = useState('');
   
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,11 +61,24 @@ const App: React.FC = () => {
 
     setAnalyzingMode('cv');
     setErrorMsg('');
+    // Clear previous CV result to avoid confusion
+    setResult(prev => ({ ...prev, matchScore: undefined, draftCVContent: undefined, cvSections: undefined, groundingMetadata: undefined }));
+    setEditableSections([]);
 
     try {
-      const data = await analyzeCV(apiKey, cvFile!, jobDescription, 'cv');
+      // Always include rewrite (true) now that we handle sections robustly
+      const data = await analyzeCV(apiKey, cvFile!, jobDescription, { mode: 'cv', includeRewrite: true });
       setResult(prev => ({ ...prev, ...data }));
-      if (data.draftCVContent) setEditableCV(data.draftCVContent);
+      
+      if (data.cvSections && data.cvSections.length > 0) {
+        setEditableSections(data.cvSections);
+      } else if (data.draftCVContent) {
+        // Fallback if no sections returned
+        setEditableSections([{ sectionTitle: "Full CV", content: data.draftCVContent }]);
+      } else {
+        // Fallback if neither exists (rare edge case with new logic)
+        setEditableSections([{ sectionTitle: "Error", content: "The AI completed the analysis but did not return the CV sections." }]);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred during CV optimization.");
     } finally {
@@ -76,9 +91,12 @@ const App: React.FC = () => {
 
     setAnalyzingMode('letter');
     setErrorMsg('');
+    // Clear previous letter result
+    setResult(prev => ({ ...prev, coverLetter: undefined, groundingMetadata: undefined }));
+    setEditableCoverLetter('');
 
     try {
-      const data = await analyzeCV(apiKey, cvFile!, jobDescription, 'letter');
+      const data = await analyzeCV(apiKey, cvFile!, jobDescription, { mode: 'letter', includeRewrite: false });
       setResult(prev => ({ ...prev, ...data }));
       if (data.coverLetter) setEditableCoverLetter(data.coverLetter);
     } catch (err: any) {
@@ -86,6 +104,44 @@ const App: React.FC = () => {
     } finally {
       setAnalyzingMode(null);
     }
+  };
+
+  // Section Management Helper functions
+  const updateSectionTitle = (index: number, newTitle: string) => {
+    const newSections = [...editableSections];
+    newSections[index].sectionTitle = newTitle;
+    setEditableSections(newSections);
+  };
+
+  const updateSectionContent = (index: number, newContent: string) => {
+    const newSections = [...editableSections];
+    newSections[index].content = newContent;
+    setEditableSections(newSections);
+  };
+
+  const deleteSection = (index: number) => {
+    if (window.confirm("Are you sure you want to delete this section?")) {
+        const newSections = editableSections.filter((_, i) => i !== index);
+        setEditableSections(newSections);
+    }
+  };
+
+  const moveSection = (index: number, direction: 'up' | 'down') => {
+    const newSections = [...editableSections];
+    if (direction === 'up' && index > 0) {
+        [newSections[index], newSections[index - 1]] = [newSections[index - 1], newSections[index]];
+    } else if (direction === 'down' && index < newSections.length - 1) {
+        [newSections[index], newSections[index + 1]] = [newSections[index + 1], newSections[index]];
+    }
+    setEditableSections(newSections);
+  };
+  
+  const addNewSection = () => {
+    setEditableSections([...editableSections, { sectionTitle: "NEW SECTION", content: "" }]);
+  };
+
+  const getCombinedCVText = () => {
+    return editableSections.map(s => `${s.sectionTitle.toUpperCase()}\n${s.content}`).join('\n\n');
   };
 
   const copyToClipboard = (text: string) => {
@@ -111,9 +167,9 @@ const App: React.FC = () => {
   const hasLetterResult = result.coverLetter !== undefined;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-12">
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-12 transition-colors duration-300">
       {/* Header */}
-      <header className="bg-slate-900 text-white shadow-lg sticky top-0 z-50">
+      <header className="bg-slate-900 text-white shadow-lg sticky top-0 z-50 border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="flex items-center gap-2">
             <Cpu className="w-8 h-8 text-blue-400" />
@@ -142,7 +198,7 @@ const App: React.FC = () => {
           
           {/* Step 1: Upload CV */}
           <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
+            <h2 className="text-lg font-semibold flex items-center gap-2 mb-4 text-slate-800">
               <Upload className="w-5 h-5 text-blue-600" /> 1. Upload CV
             </h2>
             <div 
@@ -174,11 +230,11 @@ const App: React.FC = () => {
 
           {/* Step 2: Job Description */}
           <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-[400px] flex flex-col">
-            <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
+            <h2 className="text-lg font-semibold flex items-center gap-2 mb-4 text-slate-800">
               <Briefcase className="w-5 h-5 text-blue-600" /> 2. Job Description
             </h2>
             <textarea
-              className="flex-1 w-full p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none resize-none"
+              className="flex-1 w-full p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none resize-none placeholder-slate-400"
               placeholder="Paste the target Job Description here..."
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
@@ -186,7 +242,7 @@ const App: React.FC = () => {
           </section>
 
           {/* Actions */}
-          <div className="grid grid-cols-1 gap-3">
+          <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-4">
             <button
               onClick={handleOptimizeCV}
               disabled={!!analyzingMode}
@@ -197,7 +253,7 @@ const App: React.FC = () => {
               }`}
             >
               {analyzingMode === 'cv' ? (
-                <>Analyzing CV...</>
+                <>Performing Elite Analysis...</>
               ) : (
                 <>Optimize CV <ArrowRight className="w-5 h-5" /></>
               )}
@@ -242,6 +298,52 @@ const App: React.FC = () => {
                 Upload your CV and paste a JD. Select an action to begin the elite ATS simulation.
               </p>
             </div>
+          )}
+
+          {/* Token Usage Stats */}
+          {result.tokenUsage && (
+            <div className="bg-slate-800 text-slate-300 px-6 py-3 rounded-xl flex flex-wrap gap-6 items-center text-xs font-mono shadow-sm border border-slate-700">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-blue-400" />
+                <span className="font-bold text-white">TOKEN USAGE:</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-slate-500">Input:</span>
+                <span className="text-white">{result.tokenUsage.promptTokens}</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-slate-500">Output:</span>
+                <span className="text-white">{result.tokenUsage.responseTokens}</span>
+              </div>
+              <div className="flex items-center gap-1 border-l border-slate-600 pl-4">
+                <span className="text-slate-500">Total:</span>
+                <span className="text-blue-300 font-bold">{result.tokenUsage.totalTokens}</span>
+              </div>
+            </div>
+          )}
+
+          {/* REAL-TIME INTELLIGENCE (GROUNDING) SOURCES */}
+          {result.groundingMetadata?.groundingChunks && result.groundingMetadata.groundingChunks.length > 0 && (
+             <div className="bg-blue-50 p-4 rounded-xl border border-blue-100 animate-in fade-in">
+                <h3 className="text-blue-800 font-bold text-sm flex items-center gap-2 mb-2">
+                    <Globe className="w-4 h-4" /> Real-Time Intelligence Sources
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                    {result.groundingMetadata.groundingChunks.map((chunk, idx) => 
+                        chunk.web && chunk.web.uri ? (
+                            <a 
+                                key={idx} 
+                                href={chunk.web.uri} 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                className="text-xs bg-white text-blue-600 px-3 py-1 rounded-full border border-blue-200 hover:bg-blue-600 hover:text-white transition truncate max-w-[200px]"
+                            >
+                                {chunk.web.title || "Web Source"}
+                            </a>
+                        ) : null
+                    )}
+                </div>
+             </div>
           )}
 
           {/* CV ANALYSIS RESULTS */}
@@ -304,8 +406,8 @@ const App: React.FC = () => {
               </div>
 
               {/* Pointers */}
-              <div className="bg-slate-800 text-white p-6 rounded-xl shadow-sm">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <div className="bg-slate-800 text-white p-6 rounded-xl shadow-sm border border-slate-700">
+                <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-white">
                   <div className="bg-blue-500 p-1 rounded">🚀</div> Recommended Strategy
                 </h3>
                 <div className="space-y-4">
@@ -319,31 +421,59 @@ const App: React.FC = () => {
                 </div>
               </div>
 
-              {/* Draft CV - Editable */}
-              <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-700 font-serif">Harvard/Oxford Format Preview</h3>
-                    <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Edit3 className="w-3 h-3" /> Editable
-                    </span>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => copyToClipboard(editableCV)} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700">
-                      <Copy className="w-3 h-3" /> Copy
-                    </button>
-                    <button onClick={() => downloadTxt(editableCV, 'optimized_cv.txt')} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700">
-                      <Download className="w-3 h-3" /> Download .txt
-                    </button>
-                  </div>
+              {/* SECTION-BASED EDITORS */}
+              {editableSections.length > 0 && (
+                <div className="space-y-6">
+                   <div className="flex justify-between items-center">
+                     <h3 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+                       <Edit3 className="w-5 h-5 text-blue-600" /> Rewritten CV Sections
+                     </h3>
+                     <div className="flex gap-2">
+                       <button onClick={addNewSection} className="flex items-center gap-1 text-sm bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded">
+                         <Plus className="w-4 h-4" /> Add Section
+                       </button>
+                       <button onClick={() => copyToClipboard(getCombinedCVText())} className="flex items-center gap-2 px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 text-slate-700 shadow-sm">
+                         <Copy className="w-4 h-4" /> Copy Full CV
+                       </button>
+                       <button onClick={() => downloadTxt(getCombinedCVText(), 'optimized_cv.txt')} className="flex items-center gap-2 px-3 py-2 text-sm font-medium bg-blue-600 text-white rounded hover:bg-blue-700 shadow-sm">
+                         <Download className="w-4 h-4" /> Download Full CV
+                       </button>
+                     </div>
+                   </div>
+                   
+                   {editableSections.map((section, idx) => (
+                      <div key={idx} className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden transition-all hover:shadow-md">
+                        {/* Section Header */}
+                        <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
+                          <input 
+                            value={section.sectionTitle}
+                            onChange={(e) => updateSectionTitle(idx, e.target.value)}
+                            className="bg-transparent font-bold text-slate-700 text-sm uppercase tracking-wide focus:outline-none focus:text-blue-600 border-none p-0 w-1/2"
+                            placeholder="SECTION TITLE"
+                          />
+                          <div className="flex items-center gap-1">
+                             <button onClick={() => moveSection(idx, 'up')} disabled={idx === 0} className="p-1 text-slate-400 hover:text-slate-600 disabled:opacity-30">
+                               <ArrowUp className="w-4 h4" />
+                             </button>
+                             <button onClick={() => moveSection(idx, 'down')} disabled={idx === editableSections.length - 1} className="p-1 text-slate-400 hover:text-slate-600 disabled:opacity-30">
+                               <ArrowDown className="w-4 h4" />
+                             </button>
+                             <button onClick={() => deleteSection(idx)} className="p-1 text-red-400 hover:text-red-600 ml-2">
+                               <Trash2 className="w-4 h-4" />
+                             </button>
+                          </div>
+                        </div>
+                        {/* Section Content */}
+                        <textarea
+                          value={section.content}
+                          onChange={(e) => updateSectionContent(idx, e.target.value)}
+                          className="w-full min-h-[200px] p-6 font-serif text-black leading-relaxed text-sm border-none focus:outline-none focus:ring-0 resize-y bg-white"
+                          placeholder={`Enter ${section.sectionTitle} content here...`}
+                        />
+                      </div>
+                   ))}
                 </div>
-                <textarea
-                  value={editableCV}
-                  onChange={(e) => setEditableCV(e.target.value)}
-                  className="w-full min-h-[800px] p-8 bg-white font-serif text-slate-900 leading-relaxed text-sm border-none focus:outline-none focus:ring-0 resize-y"
-                  placeholder="Your optimized CV will appear here..."
-                />
-              </div>
+              )}
             </div>
           )}
 
